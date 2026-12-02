@@ -967,6 +967,21 @@ static EVENT_HANDLER(SLS_WINDOW_DESTROYED)
     EVENT_HANDLER_WINDOW_DESTROYED(window, 0);
 }
 
+// macOS 27 also creates type-3 spaces for these system overlays; treating them as Mission Control
+// blocks space focus for as long as they live (the Screenshot app keeps screencaptureui for seconds).
+static bool space_is_system_overlay(uint64_t sid)
+{
+    CFStringRef name = SLSSpaceCopyName(g_connection, sid);
+    if (!name) return false;
+
+    bool result = CFEqual(name, CFSTR("screencapture"))      ||
+                  CFEqual(name, CFSTR("screencaptureui"))    ||
+                  CFEqual(name, CFSTR("SystemBannerWindow")) ||
+                  CFEqual(name, CFSTR("min-max-space"));
+    CFRelease(name);
+    return result;
+}
+
 static EVENT_HANDLER(SLS_SPACE_CREATED)
 {
     uint64_t sid = (uint64_t)(intptr_t) context;
@@ -977,7 +992,9 @@ static EVENT_HANDLER(SLS_SPACE_CREATED)
         space_manager_find_view(&g_space_manager, sid);
         event_signal_push(SIGNAL_SPACE_CREATED, context);
     } else if (type == 3) {
-        if (workspace_is_macos_goldengate()) {
+        if (workspace_is_macos_goldengate() && space_is_system_overlay(sid)) {
+            debug("%s: ignoring system overlay space %lld\n", __FUNCTION__, sid);
+        } else if (workspace_is_macos_goldengate()) {
             debug("%s: MISSION_CONTROL_ENTER %lld\n", __FUNCTION__, sid);
             g_mission_control_sid = sid;
             event_loop_post(&g_event_loop, MISSION_CONTROL_SHOW_ALL_WINDOWS, NULL, 0);
